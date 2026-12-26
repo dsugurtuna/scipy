@@ -17,6 +17,7 @@ concurrency:
 env:
   BASE: 0a7f401
   OPENBLAS_NUM_THREADS: 1
+  PYTHONUTF8: 1
 
 defaults:
   run:
