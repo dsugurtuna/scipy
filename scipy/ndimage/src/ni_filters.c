@@ -738,7 +738,7 @@ int NI_RankFilter(PyArrayObject* input, int rank,
     char *pi, *po;
     npy_bool *pf = NULL;
     double *buffer = NULL;
-    int err = 0;
+    int err = 0, done;
     NPY_BEGIN_THREADS_DEF;
 
     /* get the footprint: */
@@ -748,6 +748,12 @@ int NI_RankFilter(PyArrayObject* input, int rank,
         if (pf[jj]) {
             ++filter_size;
         }
+    }
+    /* faster unless the footprint has only a few elements: */
+    done = NI_SlidingRankFilter(input, rank, footprint, filter_size, output,
+                                mode, cvalue, origins);
+    if (done >= 0) {
+        return done;
     }
     /* buffer for rank calculation: */
     buffer = PyMem_RawMalloc(filter_size * sizeof(double));

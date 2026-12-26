@@ -45,6 +45,8 @@ int NI_MinOrMaxFilter(PyArrayObject*, PyArrayObject*, PyArrayObject*,
                                             int);
 int NI_RankFilter(PyArrayObject*, int, PyArrayObject*, PyArrayObject*,
                                     NI_ExtendMode, double, npy_intp*);
+int NI_SlidingRankFilter(PyArrayObject*, int, PyArrayObject*, npy_intp,
+                         PyArrayObject*, NI_ExtendMode, double, npy_intp*);
 int NI_GenericFilter1D(PyArrayObject*, int (*)(double*, npy_intp,
                        double*, npy_intp, void*), void*, npy_intp, int,
                        PyArrayObject*, NI_ExtendMode, double, npy_intp);

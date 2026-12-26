@@ -6,6 +6,7 @@ py3.extension_module('_nd_image',
     'src/ni_interpolation.c',
     'src/ni_measure.c',
     'src/ni_morphology.c',
+    'src/ni_rank_filter.cpp',
     'src/ni_splines.c',
     'src/ni_support.c'
   ],

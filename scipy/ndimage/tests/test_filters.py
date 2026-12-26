@@ -3496,3 +3496,101 @@ def test_rank_filter_1d_byte_order(dtype, swap_input, swap_output):
 
     # ... and the same without an explicit output array
     xp_assert_equal(ndimage.median_filter(data, size=3).astype(native), expected)
+
+
+def _rank_filter_by_sorting(x, rank, footprint, mode, cval, origin):
+    # Sort the elements in the window of every element of the output.
+    np_mode = {"reflect": "symmetric", "mirror": "reflect", "nearest": "edge"}
+    pad_width = [(n // 2 + o, n - n // 2 - o - 1)
+                 for n, o in zip(footprint.shape, origin)]
+    kwargs = {"constant_values": cval} if mode == "constant" else {}
+    padded = np.pad(x, pad_width, mode=np_mode.get(mode, mode), **kwargs)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, footprint.shape)
+    return np.sort(windows[..., footprint], axis=-1)[..., rank]
+
+
+@pytest.mark.parametrize("mode", ["reflect", "mirror", "nearest", "wrap", "constant"])
+@pytest.mark.parametrize("dtype", types)
+@pytest.mark.parametrize("shape, size", [
+    ((30, 40), (5, 5)),
+    ((30, 40), (1, 31)),
+    ((40, 30), (16, 2)),
+    ((200, 3), (9, 4)),
+    ((6, 9), (17, 30)),
+    ((9, 10, 11), (3, 4, 5)),
+    ((5, 6, 4, 5), (3, 2, 3, 2)),
+])
+def test_rank_filter_against_sort(shape, size, dtype, mode):
+    rng = np.random.default_rng(2183794628)
+    if dtype in float_types:
+        x = rng.normal(scale=10, size=shape).astype(dtype)
+    else:
+        # 64-bit integers are converted to double precision if the footprint is tiny
+        low = max(np.iinfo(dtype).min, -2**53)
+        high = min(np.iinfo(dtype).max, 2**53)
+        x = rng.integers(low, high, size=shape, dtype=dtype, endpoint=True)
+    x[:shape[0]//3] = 7  # a part where all elements are equal
+
+    for density in 1, 0.7:
+        footprint = rng.random(size) <= density
+        origin = [int(rng.integers(-(n // 2), (n + 1) // 2)) for n in size]
+        n = int(footprint.sum())
+        for rank in 1, n // 2, n - 2:
+            res = ndimage.rank_filter(x, rank, footprint=footprint, mode=mode,
+                                      cval=5, origin=origin)
+            ref = _rank_filter_by_sorting(x, rank, footprint, mode, 5, origin)
+            xp_assert_equal(res, ref)
+
+
+@pytest.mark.parametrize("dtype", ["uint8", "float64"])
+@pytest.mark.parametrize("shape, size, mode", [
+    ((300, 200), (7, 6), "reflect"),
+    ((20, 3000), (5, 9), "constant"),
+    ((30, 40, 50), (3, 4, 5), "wrap"),
+])
+def test_rank_filter_large_input(shape, size, mode, dtype):
+    # the output is computed in several tiles
+    x = np.random.default_rng(71982364).uniform(0, 256, size=shape).astype(dtype)
+    footprint = np.ones(size, dtype=bool)
+    rank = footprint.size // 3
+    res = ndimage.rank_filter(x, rank, footprint=footprint, mode=mode, cval=99)
+    ref = _rank_filter_by_sorting(x, rank, footprint, mode, 99, [0] * x.ndim)
+    xp_assert_equal(res, ref)
+
+
+@pytest.mark.parametrize("dtype", types)
+def test_rank_filter_output_dtype(dtype):
+    x = (np.random.default_rng(3298471).random((20, 30)) * 100).astype(dtype)
+    ref = ndimage.rank_filter(x, 7, size=5)
+    assert ref.dtype == x.dtype
+    for output_dtype in types:
+        res = ndimage.rank_filter(x, 7, size=5, output=output_dtype)
+        xp_assert_equal(res, ref.astype(output_dtype))
+
+
+def test_rank_filter_noncontiguous():
+    rng = np.random.default_rng(8172398712)
+    x = np.zeros((40, 90))
+    x[::-2, ::3] = rng.random((20, 30)) + 1
+    output = np.zeros((40, 60))
+    ndimage.rank_filter(x[::-2, ::3], 10, size=5, output=output[::2, ::-2])
+    ref = ndimage.rank_filter(x[::-2, ::3].copy(), 10, size=5)
+    xp_assert_equal(output[::2, ::-2], ref)
+    assert np.count_nonzero(output) == ref.size
+
+
+@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+def test_rank_filter_large_integers(dtype):
+    # the values are not representable in double precision
+    x = np.arange(100, dtype=dtype).reshape(10, 10)
+    res = ndimage.median_filter(x + 2**62, size=5)
+    xp_assert_equal(res, ndimage.median_filter(x, size=5) + 2**62)
+
+
+def test_median_filter_large_size():
+    # gh-4878: this used to need 4 GB of memory
+    x = np.random.default_rng(1823761234).random((160, 170))
+    res = ndimage.median_filter(x, size=151)
+    padded = np.pad(x, 75, mode="symmetric")
+    for i, j in (0, 0), (80, 80), (159, 100):
+        assert res[i, j] == np.median(padded[i:i+151, j:j+151])
